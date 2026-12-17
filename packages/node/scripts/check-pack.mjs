@@ -119,6 +119,16 @@ for (const path of packed) {
   }
 }
 
+// src/preview is unlaunched. The repo manifest is the public shape, so this
+// tarball must carry none of it, as source or as build output, and no export
+// for it. rc-release.yml adds both back for internal builds only.
+for (const path of packed) {
+  if (/^(src|dist)\/preview\//.test(path)) problems.push(`unlaunched preview code ships: ${path}`)
+}
+if (packedManifest.exports?.['./preview'] !== undefined) {
+  problems.push('exports["./preview"]: the public manifest must not export src/preview')
+}
+
 // Every dependency specifier must be a range a consumer can resolve from the
 // registry. Three ways that fails, kept separate because the reasons differ
 // and the message should say which one applies:

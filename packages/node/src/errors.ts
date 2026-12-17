@@ -95,10 +95,43 @@ export const DAA_ERROR_CODES = {
   // rail, say) that SCA does not accept. Distinct from `API_PARAMETER_INVALID`
   // so an unsupported rail is not mistaken for a malformed body.
   SCA_INTENT_LOCATION_TYPE_UNSUPPORTED: 420066, // openChallenge(), and the gated route below
-  // `createRegistration()`, `complete()` and `openChallenge()`, and the gated
-  // route below: a request body over the size limit (128 KiB on the passkey
-  // routes) is refused with `413` before it is read.
+  // `createRegistration()`, `complete()`, `openChallenge()` and
+  // `auth.registerKey()`, and the gated route below: a request body over the
+  // size limit (128 KiB on the passkey routes, 64 KiB on `auth.registerKey()`)
+  // is refused with `413` before it is read.
   REQUEST_BODY_TOO_LARGE: 420067,
+
+  // The registration routes of the login relay: `auth.registerKey()` and
+  // `auth.registerDeviceKey()`. None of them clears by resending the same
+  // request. Except where noted, the client starts the sign-in again.
+  //
+  // A proof is missing, malformed, expired or does not match the body (`400`).
+  // A proof header that is not a compact JWS never reaches Circle: these
+  // methods throw `TypeError` before sending. A proof expires a few minutes
+  // after the client signs it, so a late retry of the same bytes fails this way
+  // too.
+  DEVICE_AUTHORIZATION_INVALID: 420031,
+  INVALID_AUTH_KEY_PUBLIC_KEY: 420033, // `400`: the device public key is not a valid P-256 key
+  LOGIN_REQUEST_EXPIRED: 420035, // `410`: the registration session expired
+  DEVICE_AUTHORIZATION_REQUEST_MISMATCH: 420036, // `403`: the proofs resolve no session of yours
+  // `403`: no usable Owner grant, or the proofs were refused. `401`: the
+  // registration credential was refused. On `auth.registerKey()` that includes
+  // a handle from an API-login session, which the API key cannot complete as
+  // the bearer; starting the sign-in again does not fix that case.
+  SOCIAL_LOGIN_INVALID: 420037,
+  AUTH_KEY_BINDING_CONFLICT: 420038, // `409`: conflicts with an existing Owner binding
+  LOGIN_REQUEST_CONSUMED: 420039, // `409`: the registration handle was already used
+
+  // `auth.registerKey()` with a device key, refused because of the account's
+  // devices.
+  DEVICE_REGISTRATION_LIMIT: 420109, // `429` with `Retry-After`: too many add-a-device requests recently
+  DEVICE_LIMIT_REACHED: 420110, // `409`: at the device limit; remove a device, then sign in again
+  DEVICE_DENIED: 420111, // `403`: an existing device declined this key earlier
+  DEVICE_APPROVAL_CONFLICT: 420112, // `409`: another new device was waiting; both requests were canceled
+  DEVICE_APPROVAL_UNAVAILABLE: 420113, // `409`: no active device can approve a new one
+  DEVICE_APPROVAL_REQUIRED: 420138, // `409`: approval is on and the body has no `codeSeal`
+  DEVICE_LIFETIME_LIMIT: 420143, // `409`: the account has used up its removed-device allowance
+  DEVICE_REGISTRATION_BUSY: 420144, // `503` with `Retry-After`: not added; start a fresh sign-in
 
   // Raised by the *gated* route you call after the ceremony — one of the five
   // listed on `OpenChallengeRequest.operation` — not by anything in this

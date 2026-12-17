@@ -38,7 +38,13 @@ export {
 export { createFetchTransport } from './transport.js'
 export type { DaaRequest, DaaResponse, DaaTransport } from './transport.js'
 export { AUTH_HEADERS } from './auth.js'
-export type { AuthRelayResult, RegisterDeviceKeyHeaders } from './auth.js'
+export type {
+  AuthRelayResult,
+  KeyCredential,
+  KeyRegistrationResult,
+  RegisterDeviceKeyHeaders,
+  RegisterKeyHeaders,
+} from './auth.js'
 export { SCA_HEADERS } from './passkeys.js'
 export type {
   ChallengeOpened,

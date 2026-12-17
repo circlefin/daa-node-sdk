@@ -16,8 +16,13 @@
  * limitations under the License.
  */
 
-import { AUTH_HEADERS } from './auth.js'
-import type { AuthRelayResult, RegisterDeviceKeyHeaders } from './auth.js'
+import { AUTH_HEADERS, parseKeyCredential } from './auth.js'
+import type {
+  AuthRelayResult,
+  KeyRegistrationResult,
+  RegisterDeviceKeyHeaders,
+  RegisterKeyHeaders,
+} from './auth.js'
 import { resolveBaseUrl, resolveTimeoutMs } from './config.js'
 import type { DaaSdkConfig } from './config.js'
 import { DaaApiError, isDaaApiError } from './errors.js'
@@ -76,6 +81,23 @@ export interface AuthApi {
    * string the client sent rather than one you parsed and serialized again.
    */
   registerDeviceKey(rawBody: string, headers: RegisterDeviceKeyHeaders): Promise<AuthRelayResult>
+  /**
+   * Registers a key on the key-registration route, whose body names the key
+   * type. Relays `rawBody` and the proofs unchanged, as
+   * {@link registerDeviceKey} does, whatever the type.
+   *
+   * Returns the relay result and the {@link KeyRegistrationResult.credential}
+   * read from it.
+   *
+   * **Retrying.** Circle treats a request with the same body and the same
+   * proofs as a retry of the first one, and answers it with the first one's
+   * result without registering anything twice. So after a transport failure or
+   * a lost response, resend exactly the bytes and header values you sent the
+   * first time. Never retry with a body or proof rebuilt by you or the client:
+   * the registration handle is single use, and a different request for it is
+   * refused as a conflict.
+   */
+  registerKey(rawBody: string, headers: RegisterKeyHeaders): Promise<KeyRegistrationResult>
 }
 
 export interface DaaClient {
@@ -127,6 +149,28 @@ const requireOpaqueId = (value: string, field: string): string => {
   }
   return value
 }
+
+/**
+ * The proof headers of the two registration routes, each checked to be a
+ * compact JWS and then passed on unchanged. The device proof is sent only when
+ * the client sent one.
+ */
+const registrationProofs = (
+  headers: RegisterDeviceKeyHeaders,
+): Readonly<Record<string, string>> => ({
+  [AUTH_HEADERS.registrationFlowAuthorization]: requireCompactJws(
+    headers.registrationFlowAuthorization,
+    'registrationFlowAuthorization',
+  ),
+  ...(headers.deviceAuthorization === undefined
+    ? {}
+    : {
+        [AUTH_HEADERS.deviceAuthorization]: requireCompactJws(
+          headers.deviceAuthorization,
+          'deviceAuthorization',
+        ),
+      }),
+})
 
 /**
  * Reads Circle's error envelope without insisting on it.
@@ -384,20 +428,12 @@ export const createDaaClient = (config: DaaSdkConfig): DaaClient => {
       socialSession: async (rawBody) => relay(`${AUTH}/sessions`, rawBody),
 
       registerDeviceKey: async (rawBody, headers) =>
-        relay(`${AUTH}/deviceKeyRegistration`, rawBody, {
-          [AUTH_HEADERS.registrationFlowAuthorization]: requireCompactJws(
-            headers.registrationFlowAuthorization,
-            'registrationFlowAuthorization',
-          ),
-          ...(headers.deviceAuthorization === undefined
-            ? {}
-            : {
-                [AUTH_HEADERS.deviceAuthorization]: requireCompactJws(
-                  headers.deviceAuthorization,
-                  'deviceAuthorization',
-                ),
-              }),
-        }),
+        relay(`${AUTH}/deviceKeyRegistration`, rawBody, registrationProofs(headers)),
+
+      registerKey: async (rawBody, headers) => {
+        const result = await relay(`${AUTH}/keys`, rawBody, registrationProofs(headers))
+        return { ...result, credential: parseKeyCredential(result.rawBody) }
+      },
     },
   }
 }
