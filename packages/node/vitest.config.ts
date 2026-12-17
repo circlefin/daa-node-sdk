@@ -21,7 +21,7 @@ import { defineConfig } from 'vitest/config'
 export default defineConfig({
   test: {
     environment: 'node',
-    include: ['src/**/*.test.ts'],
+    include: ['src/**/*.test.ts', 'scripts/**/*.test.mjs'],
     coverage: {
       provider: 'v8',
       // See packages/web/vitest.config.ts — `lcov` is not a vitest default and
@@ -29,7 +29,9 @@ export default defineConfig({
       // `projectRoot` keeps `SF:` paths workspace-relative so the merged
       // report is unambiguous — see packages/web/vitest.config.ts.
       reporter: ['text', ['lcov', { projectRoot: '../..' }]],
-      include: ['src/**/*.ts'],
+      // check-preview.mjs is the only boundary between src/preview and a
+      // public release, so its own coverage counts like product code.
+      include: ['src/**/*.ts', 'scripts/check-preview.mjs'],
       exclude: ['src/**/*.test.ts'],
     },
   },
