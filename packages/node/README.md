@@ -431,7 +431,7 @@ SCA and did not, contact Circle.
 
 ## Relaying a login
 
-For a browser sign-in, three calls on `daa.auth` carry the client's requests to Circle.
+For a browser sign-in, the calls on `daa.auth` carry the client's requests to Circle.
 They are an opaque relay: you forward what the client sent and return what comes back.
 
 ```ts
@@ -446,10 +446,17 @@ await daa.auth.registerDeviceKey(rawBody, {
   registrationFlowAuthorization: typeof flow === 'string' ? flow : '',
   deviceAuthorization: typeof device === 'string' ? device : undefined,
 })
+
+// The key-registration route, whose body names the key type.
+const { credential } = await daa.auth.registerKey(rawBody, {
+  registrationFlowAuthorization: typeof flow === 'string' ? flow : '',
+  deviceAuthorization: typeof device === 'string' ? device : undefined,
+})
 ```
 
-- **Do not parse and serialize the body again.** Each proof on `registerDeviceKey` is a
-  signature over the exact bytes of the body, so any change makes it fail.
+- **Do not parse and serialize the body again.** Each proof on `registerDeviceKey` and
+  `registerKey` is a signature over the exact bytes of the body, so any change makes it fail.
+  Read the body as a raw string, not through a JSON body parser.
 - **Each call returns `{ status, rawBody }`.** Send both back to the client unchanged.
   A failure throws `DaaApiError`, which carries the same two fields. A success is never
   turned into an error because of its body: it comes back exactly as Circle sent it.
@@ -462,6 +469,22 @@ await daa.auth.registerDeviceKey(rawBody, {
   and do not call `complete`: `registerDeviceKey` completes the registration. Send
   `challengeId` from `openChallenge` with its `frameToken`. Never send the `summary` or
   any credential.
+- **`registerKey` also returns `credential`**, the registered credential read from the
+  response, for your own records. `credentialStatus` is `active` once the credential can
+  authorize requests; treat any other value as registered but not usable yet. A
+  `pending_approval` credential also carries `requestId` and `expiresAt`, and a
+  `pending_activation` one carries `readyAt`.
+  `resolvedAt` is always an ISO 8601 UTC string with millisecond precision. `credential` is
+  `undefined` if the body does not carry one, and that never turns the success into an
+  error. Still send `status` and `rawBody` back unchanged.
+- **Retry `registerKey` with the identical request.** Circle answers a request with the
+  same body and the same proof headers as a repeat of the first, returning the first
+  result without registering twice. After a `DaaTransportError`, resend exactly the bytes
+  and header values you sent the first time. Never rebuild the body or ask the client for
+  new proofs and send those instead: the registration handle can be used once, and a
+  different request for it is refused with `LOGIN_REQUEST_CONSUMED` or
+  `AUTH_KEY_BINDING_CONFLICT`. A proof expires a few minutes after it is signed, so a late
+  retry fails with `DEVICE_AUTHORIZATION_INVALID` and the client has to start again.
 
 ## Error handling
 
@@ -521,6 +544,22 @@ back off before retrying. `PASSKEY_OWNER_REVOKE_REQUIRED`,
 `PASSKEY_OWNER_CREDENTIAL_NOT_REVOCABLE`, `PASSKEY_OWNER_ENROLLMENT_REQUIRED` and
 `PASSKEY_OWNER_CREDENTIAL_KIND_MISMATCH` are `409`s that name what to do first.
 A custodial integration that does not send `schemaVersion` never sees them.
+The registration routes, `registerDeviceKey` and `registerKey`, share the
+sign-in codes `DEVICE_AUTHORIZATION_INVALID` (`420031`),
+`INVALID_AUTH_KEY_PUBLIC_KEY` (`420033`), `LOGIN_REQUEST_EXPIRED` (`420035`),
+`DEVICE_AUTHORIZATION_REQUEST_MISMATCH` (`420036`), `SOCIAL_LOGIN_INVALID`
+(`420037`), `AUTH_KEY_BINDING_CONFLICT` (`420038`) and `LOGIN_REQUEST_CONSUMED`
+(`420039`). None of them clears by resending the request, and for most of them the
+client starts the sign-in again. The exception is a `401` `SOCIAL_LOGIN_INVALID` on
+`registerKey` for a handle from an API-login session: the API key cannot complete
+that registration as the bearer, so a new sign-in fails the same way.
+
+A device key on an account that already has a device can also be refused because
+of the account's devices: `DEVICE_REGISTRATION_LIMIT` (`420109`, `429`),
+`DEVICE_LIMIT_REACHED` (`420110`), `DEVICE_DENIED` (`420111`, `403`),
+`DEVICE_APPROVAL_CONFLICT` (`420112`), `DEVICE_APPROVAL_UNAVAILABLE` (`420113`),
+`DEVICE_APPROVAL_REQUIRED` (`420138`), `DEVICE_LIFETIME_LIMIT` (`420143`) and
+`DEVICE_REGISTRATION_BUSY` (`420144`, `503`). The rest are `409`s.
 
 Other values of `code` to handle:
 
