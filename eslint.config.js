@@ -57,7 +57,7 @@ export default tseslint.config(
     // Build scripts are plain ESM with no TS project behind them. Type-aware
     // rules cannot run, but the rest can — these have real logic and are worth
     // linting, unlike the config files above which are ignored outright.
-    files: ['**/scripts/*.mjs'],
+    files: ['**/scripts/**/*.mjs'],
     extends: [tseslint.configs.disableTypeChecked],
     languageOptions: {
       globals: { console: 'readonly', process: 'readonly' },
